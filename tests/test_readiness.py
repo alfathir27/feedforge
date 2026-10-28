@@ -14,7 +14,7 @@ from tests.apiclient import Api
 
 # Nothing listens on port 1; connecting fails immediately. The shared test
 # cluster is never stopped.
-DEAD_DSN = "postgresql+psycopg://feedforge_app:feedforge_app_dev@127.0.0.1:1/feedforge_test_v2"
+DEAD_DSN = "postgresql+psycopg://feedforge_app:feedforge_app_dev@127.0.0.1:1/feedforge_test"
 
 
 def test_expected_head_is_the_latest_migration() -> None:

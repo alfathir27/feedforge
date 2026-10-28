@@ -18,14 +18,15 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from pydantic import SecretStr
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.config import Settings
 from app.db import TenantSession, make_engine, tenant_sessionmaker
 
 ROOT = Path(__file__).resolve().parent.parent
-_DB = "127.0.0.1:5432/feedforge_test_v2"
+_DB = "127.0.0.1:5432/feedforge_test"
 APP_DSN = os.environ.get(
     "FEEDFORGE_TEST_APP_DSN", f"postgresql+psycopg://feedforge_app:feedforge_app_dev@{_DB}"
 )
@@ -46,6 +47,19 @@ class Tenants:
 
 @pytest.fixture(scope="session")
 def migrated() -> None:
+    # A SQL_ASCII database makes psycopg return bytes for text columns, which
+    # shows up as confusing failures far from the cause. Fail here instead.
+    probe = create_engine(OWNER_DSN, poolclass=NullPool)
+    try:
+        with probe.connect() as conn:
+            encoding = conn.execute(text("SHOW server_encoding")).scalar_one()
+    finally:
+        probe.dispose()
+    assert encoding == "UTF8", (
+        f"test database encoding is {encoding}, expected UTF8; "
+        "recreate it with scripts/setup_db.sql"
+    )
+
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.attributes["dsn"] = OWNER_DSN
     cfg.attributes["skip_logging"] = True

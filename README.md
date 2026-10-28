@@ -24,12 +24,14 @@ Design details and trade-offs are in [ARCHITECTURE.md](ARCHITECTURE.md).
 ## Running it
 
 ```bash
-# 1. once per machine, as a Postgres superuser (creates 3 roles + 2 databases)
+# 1. once per machine, as a Postgres superuser: creates 3 roles and the
+#    databases feedforge + feedforge_test (UTF8, C.utf8, from template0, so a
+#    SQL_ASCII cluster default does not leak in)
 sudo -u postgres psql -v ON_ERROR_STOP=1 -f scripts/setup_db.sql
 
 # 2. environment
 uv sync
-uv run alembic upgrade head          # as feedforge_owner (env.py refuses superusers)
+uv run alembic upgrade head          # database feedforge, as feedforge_owner (env.py refuses superusers)
 
 # 3. checks
 uv run ruff check .

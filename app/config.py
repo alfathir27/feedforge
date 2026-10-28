@@ -9,7 +9,7 @@ from __future__ import annotations
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_LOCAL = "127.0.0.1:5432/feedforge_v2"
+_LOCAL = "127.0.0.1:5432/feedforge"
 
 
 class Settings(BaseSettings):

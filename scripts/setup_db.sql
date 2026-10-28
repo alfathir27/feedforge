@@ -35,13 +35,42 @@ $$;
 -- not already have.
 GRANT feedforge_app TO feedforge_owner;
 
-SELECT 'CREATE DATABASE feedforge OWNER feedforge_owner'
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'feedforge')\gexec
+-- Database names. The defaults match app/config.py and tests/conftest.py;
+-- override only to build a throwaway copy, e.g.
+--   psql ... -v dev_db=ff_scratch -v test_db=ff_scratch_test -f scripts/setup_db.sql
+\if :{?dev_db}
+\else
+  \set dev_db feedforge
+\endif
+\if :{?test_db}
+\else
+  \set test_db feedforge_test
+\endif
 
-SELECT 'CREATE DATABASE feedforge_test OWNER feedforge_owner'
-WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'feedforge_test')\gexec
+-- Always UTF8 with a C.utf8 collation, cloned from template0 so the cluster's
+-- default encoding does not matter. On a cluster initialised as SQL_ASCII,
+-- inheriting from template1 would give a SQL_ASCII database and psycopg would
+-- hand back bytes instead of str. On an already-UTF8 cluster (the postgres
+-- image in CI) this changes nothing observable.
+SELECT format(
+  'CREATE DATABASE %I OWNER feedforge_owner ENCODING %L'
+  ' LC_COLLATE %L LC_CTYPE %L TEMPLATE template0',
+  d.name, 'UTF8', 'C.utf8', 'C.utf8')
+FROM (VALUES (:'dev_db'), (:'test_db')) AS d(name)
+WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = d.name)\gexec
 
-REVOKE ALL ON DATABASE feedforge FROM PUBLIC;
-REVOKE ALL ON DATABASE feedforge_test FROM PUBLIC;
-GRANT CONNECT ON DATABASE feedforge TO feedforge_app, feedforge_worker;
-GRANT CONNECT ON DATABASE feedforge_test TO feedforge_app, feedforge_worker;
+-- The CREATEs above are skipped for databases that already exist, so refuse
+-- to continue if one of them was created earlier with the wrong encoding.
+SELECT format(
+  'DO $guard$ BEGIN RAISE EXCEPTION %L; END $guard$',
+  format('database %s has encoding %s, expected UTF8; recreate it with this'
+         ' script (after dumping anything you need from it)',
+         datname, pg_encoding_to_char(encoding)))
+FROM pg_database
+WHERE datname IN (:'dev_db', :'test_db')
+  AND encoding <> pg_char_to_encoding('UTF8')\gexec
+
+REVOKE ALL ON DATABASE :"dev_db" FROM PUBLIC;
+REVOKE ALL ON DATABASE :"test_db" FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"dev_db" TO feedforge_app, feedforge_worker;
+GRANT CONNECT ON DATABASE :"test_db" TO feedforge_app, feedforge_worker;

@@ -7,25 +7,30 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        # Matches the local cluster this was developed against (15.x).
-        image: postgres:15
-        env:
-          POSTGRES_PASSWORD: ci-superuser-only
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGPASSWORD: ci-superuser-only
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.11"
-      - name: Create roles and databases (the only step that uses the superuser)
-        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f scripts/setup_db.sql
+      # PostgreSQL 15 (matches the local cluster this was developed against),
+      # published on loopback only. The superuser password is random per run,
+      # masked, and never leaves this step: it is used once to run
+      # scripts/setup_db.sql, and every later step connects as the
+      # feedforge_* roles that script creates.
+      - name: Start PostgreSQL and create roles and databases
+        run: |
+          PGPASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$PGPASSWORD"
+          export PGPASSWORD
+          docker run -d --name postgres -e POSTGRES_PASSWORD -p 127.0.0.1:5432:5432 postgres:15
+          # The image's init phase runs a socket-only server, so readiness over
+          # TCP means the final server is up.
+          for _ in $(seq 60); do
+            docker exec postgres pg_isready -q -h 127.0.0.1 -U postgres && break
+            sleep 1
+          done
+          docker exec postgres pg_isready -h 127.0.0.1 -U postgres
+          psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f scripts/setup_db.sql
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run mypy

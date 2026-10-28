@@ -9,7 +9,7 @@ Every `FEEDFORGE_*` variable is read by `app.config.Settings` and by
 1. Read the new migrations in `migrations/versions/`. Each must be safe to
    run while the old code is serving (add columns or tables first, drop them
    only in a later release).
-2. Back up: `pg_dump -Fc -d feedforge_v2 -f pre-<version>.dump` (as a role
+2. Back up: `pg_dump -Fc -d feedforge -f pre-<version>.dump` (as a role
    that can read everything, e.g. via `su postgres`).
 3. Migrate **as `feedforge_owner`**. `migrations/env.py` refuses superusers
    and BYPASSRLS roles on purpose:
