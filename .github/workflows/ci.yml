@@ -22,14 +22,29 @@ jobs:
           PGPASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$PGPASSWORD"
           export PGPASSWORD
-          docker run -d --name postgres -e POSTGRES_PASSWORD -p 127.0.0.1:5432:5432 postgres:15
+          docker run -d --name postgres -e POSTGRES_PASSWORD="$PGPASSWORD" \
+            -p 127.0.0.1:5432:5432 postgres:15
           # The image's init phase runs a socket-only server, so readiness over
-          # TCP means the final server is up.
+          # TCP means the final server is up. If the container dies (bad env,
+          # failed init), stop waiting and show its log.
+          ready=0
           for _ in $(seq 60); do
-            docker exec postgres pg_isready -q -h 127.0.0.1 -U postgres && break
+            if [ "$(docker inspect -f '{{.State.Running}}' postgres)" != "true" ]; then
+              echo "::error::postgres container exited during startup"
+              docker logs postgres
+              exit 1
+            fi
+            if docker exec postgres pg_isready -q -h 127.0.0.1 -U postgres; then
+              ready=1
+              break
+            fi
             sleep 1
           done
-          docker exec postgres pg_isready -h 127.0.0.1 -U postgres
+          if [ "$ready" != 1 ]; then
+            echo "::error::postgres not ready after 60s"
+            docker logs postgres
+            exit 1
+          fi
           psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f scripts/setup_db.sql
       - run: uv sync --locked
       - run: uv run ruff check .
